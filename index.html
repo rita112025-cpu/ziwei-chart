@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>紫微斗數命盤｜四派排盤與解盤</title>
+<meta name="description" content="純前端紫微斗數排盤：西曆農曆換算、四派切換、十二宮方盤、大限小限流年流月疊盤、規則產生解盤與本機記錄。">
+<style>
+:root{--bg:#14101d;--panel:#1f1930;--panel2:#2a2142;--ink:#f2ecdf;--muted:#b8aed0;--gold:#e3b959;--red:#e06c5a;--teal:#5fc4b5;--line:#463a66;--bad:#ff9a8a;--ok:#8fe0c8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.55}
+header{padding:20px 16px 8px;max-width:1100px;margin:auto}
+h1{margin:0;font-size:clamp(24px,6vw,38px);letter-spacing:.08em;color:var(--gold)}
+.sub{color:var(--muted);margin:6px 0 0;font-size:14px}
+main{max-width:1100px;margin:auto;padding:12px 12px 48px;display:grid;gap:16px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+h2{margin:0 0 12px;font-size:19px;color:var(--gold)}
+h3{margin:14px 0 6px;font-size:16px}
+label{font-size:13px;color:var(--muted);display:grid;gap:4px}
+input,select,textarea{background:#120e1e;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:16px;width:100%}
+textarea{min-height:84px;resize:vertical;font-size:15px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 14px;font-size:15px;cursor:pointer}
+button:hover{border-color:var(--gold)}
+button.primary{background:var(--gold);color:#241a05;font-weight:700;border-color:var(--gold)}
+button.active{background:var(--gold);color:#241a05;font-weight:700}
+button.danger{border-color:var(--red);color:var(--bad)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grid{display:grid;gap:10px}
+.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:repeat(2,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:640px){.g4{grid-template-columns:repeat(2,1fr)}}
+.msg{min-height:22px;font-size:14px;margin-top:8px}
+.msg.err{color:var(--bad)}.msg.ok{color:var(--ok)}
+.note{color:var(--muted);font-size:13px}
+.school-btns{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+@media(min-width:760px){.school-btns{grid-template-columns:repeat(4,1fr)}}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--gold);background:#171228}
+/* 方盤 */
+.chart{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,minmax(104px,auto));gap:4px}
+@media(min-width:760px){.chart{grid-template-rows:repeat(4,minmax(138px,auto))}}
+.cell{background:#171228;border:1px solid var(--line);border-radius:8px;padding:5px 6px;cursor:pointer;overflow:hidden;text-align:left;color:var(--ink);font-size:12px;line-height:1.35;width:100%}
+.cell:hover{border-color:var(--gold)}
+.cell.ming{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.cell.selected{background:#33265a}
+.cell.sanfang{outline:2px dashed var(--teal);outline-offset:-3px}
+.cell .pal{font-weight:700;color:var(--gold);font-size:13px;display:flex;justify-content:space-between;gap:2px}
+.cell .gz{color:var(--muted);font-weight:400}
+.main-stars{font-size:clamp(15px,4.2vw,21px);font-weight:800;line-height:1.25;margin:2px 0}
+.main-stars .bright{font-size:11px;color:var(--teal);font-weight:400;vertical-align:super}
+.hua{font-size:11px;border-radius:4px;padding:0 3px;margin-left:2px;background:#4a2c14;color:#ffc98a;vertical-align:super}
+.hua.ji{background:#4a1f1a;color:#ffb0a3}
+.aux{font-size:12px;color:#d8cfee}
+.za{font-size:11px;color:var(--muted)}
+.tag{display:inline-block;font-size:10px;border:1px solid var(--line);border-radius:99px;padding:0 6px;margin:1px 2px 0 0;color:var(--teal)}
+.tag.layer{color:#241a05;background:var(--teal);border-color:var(--teal);font-weight:700}
+.tag.laiyin{color:#241a05;background:var(--gold);border-color:var(--gold);font-weight:700}
+.center{grid-column:2/4;grid-row:2/4;background:#120e1e;border:1px solid var(--gold);border-radius:8px;padding:10px;font-size:13px;overflow:auto}
+.center b{color:var(--gold)}
+.center .big{font-size:17px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px}
+.detail{background:#171228;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px}
+.record{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;background:#171228}
+.record .title{font-weight:700;font-size:16px}
+.cols3{display:grid;gap:12px}
+@media(min-width:860px){.cols3{grid-template-columns:repeat(3,1fr)}}
+.interp h3{color:var(--gold)}
+.interp p{margin:4px 0 10px}
+pre{white-space:pre-wrap;word-break:break-word;background:#120e1e;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px}
+footer{max-width:1100px;margin:auto;padding:0 16px 36px;color:var(--muted);font-size:13px}
+.check{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink)}
+.check input{width:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>紫微斗數命盤</h1>
+  <p class="sub">四派排盤（通行／飛星／中州／欽天門・河洛）・十二宮方盤・大限小限流年流月疊盤・規則產生解盤。純前端，資料只存在你的瀏覽器。</p>
+</header>
+<main>
+  <section aria-label="出生資料輸入">
+    <h2>出生資料</h2>
+    <div class="row" role="tablist" aria-label="曆法切換">
+      <button id="modeSolar" type="button" class="active">西曆輸入</button>
+      <button id="modeLunar" type="button">農曆輸入</button>
+    </div>
+    <div class="grid g3" style="margin-top:12px">
+      <label>年（數字）<input id="inYear" type="number" inputmode="numeric" placeholder="西元年／農曆年"></label>
+      <label>月（數字）<input id="inMonth" type="number" inputmode="numeric" min="1" max="12" placeholder="1–12"></label>
+      <label>日（數字）<input id="inDay" type="number" inputmode="numeric" min="1" max="31" placeholder="1–31"></label>
+    </div>
+    <div id="leapRow" class="row" style="margin-top:10px;display:none">
+      <label class="check"><input id="inLeap" type="checkbox"> 閏月</label>
+      <span class="note">勾選後即時顯示換算西曆；閏月不存在或日數超過該月天數會提示。</span>
+    </div>
+    <div class="grid g4" style="margin-top:12px">
+      <label>時（0–23）<input id="inHour" type="number" inputmode="numeric" min="0" max="23" placeholder="0–23"></label>
+      <label>分（0–59）<input id="inMinute" type="number" inputmode="numeric" min="0" max="59" placeholder="0–59"></label>
+      <label>性別
+        <select id="inGender"><option value="">請選擇</option><option value="female">女</option><option value="male">男</option></select>
+      </label>
+      <label>出生地時區<select id="inTz"></select></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="check"><input id="inUnknownHour" type="checkbox"> 時辰不詳（暫以子時排盤，命宮等僅供對照）</label>
+    </div>
+    <div id="inputMsg" class="msg" role="status"></div>
+    <div id="convertPreview" class="note"></div>
+    <p class="note">時間以出生地當地鐘錶時間為準，不做真太陽時校正；出生地時區僅記錄與標示。農曆換算使用瀏覽器／Node 內建 ICU 中曆（Intl.DateTimeFormat 的 chinese calendar），不複製來路不明程式碼；授權與來源見 README。</p>
+  </section>
+
+  <section aria-label="派別與覆寫">
+    <h2>派別（一鍵重排）</h2>
+    <div class="school-btns" id="schoolBtns"></div>
+    <div id="schoolDiff" style="margin-top:12px"></div>
+    <h3>自訂覆寫（覆蓋派別預設）</h3>
+    <div class="grid g2">
+      <label>閏月歸屬
+        <select id="ovLeap">
+          <option value="split">上半歸本月、下半歸下月（初一至十五本月，十六起下月）</option>
+          <option value="whole">整月歸本月</option>
+        </select>
+      </label>
+      <label>晚子時歸屬（23:00–23:59）
+        <select id="ovLateZi">
+          <option value="same">歸當日（晚子時仍算本日）</option>
+          <option value="next">歸次日（以隔日日期排盤）</option>
+        </select>
+      </label>
+      <label>四化表
+        <select id="ovSihua">
+          <option value="school">依派別</option>
+          <option value="gengFu">覆寫：庚干天府化科</option>
+          <option value="gengYin">覆寫：庚干太陰化科</option>
+        </select>
+      </label>
+      <label>雜曜安法
+        <select id="ovZa">
+          <option value="school">依派別</option>
+          <option value="tongxing">覆寫：通行安法</option>
+          <option value="zhongzhou">覆寫：中州異法</option>
+        </select>
+      </label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="btnChart" type="button" class="primary">排盤並自動儲存記錄</button>
+      <span id="chartMsg" class="note"></span>
+    </div>
+  </section>
+
+  <section aria-label="十二宮方盤" id="chartSection" style="display:none">
+    <h2>十二宮方盤</h2>
+    <p class="note">主星大字（附亮度廟旺得利平不陷與生年四化），輔星中字，雜曜與神煞小字。點任一宮看詳情與三方四正（虛線框）。</p>
+    <div class="chart" id="chart"></div>
+    <h3>疊盤（大限／小限／流年／流月）</h3>
+    <div class="grid g2">
+      <label>大限（點選疊盤）
+        <select id="layerDa"><option value="">不疊大限</option></select>
+      </label>
+      <label>小限／流年年份（西元年，農曆年）
+        <input id="layerYear" type="number" inputmode="numeric">
+      </label>
+      <label>流月月份
+        <select id="layerMonth"><option value="">不疊流月</option></select>
+      </label>
+      <div class="row" style="align-items:end">
+        <button id="btnXiao" type="button">疊小限</button>
+        <button id="btnLiuNian" type="button">疊流年</button>
+        <button id="btnClearLayer" type="button">清除疊盤</button>
+      </div>
+    </div>
+    <div id="layerInfo" class="detail" style="margin-top:10px;display:none"></div>
+    <h3>宮位詳情</h3>
+    <div id="palaceDetail" class="detail">點選方盤任一宮，這裡顯示該宮星曜、四化、飛化／自化與三方四正。</div>
+  </section>
+
+  <section aria-label="解盤" id="interpSection" style="display:none">
+    <h2>解盤（規則產生）</h2>
+    <p class="note" id="interpMeta"></p>
+    <div class="interp" id="interpBody"></div>
+    <div class="row">
+      <button id="btnCopyInterp" type="button">複製解盤全文</button>
+      <button id="btnRegen" type="button">重新生成（換一種說法）</button>
+      <button id="btnCopyForAI" type="button">複製盤面文字給 AI 解析</button>
+      <span id="copyMsg" class="note"></span>
+    </div>
+    <p class="note">本解盤由本頁規則依實際盤面產生，無 AI 即時生成；屬象徵性詮釋，不是事實或預測，也不取代醫療、法律、財務等專業意見。</p>
+  </section>
+
+  <section aria-label="解釋與評論" id="notesSection" style="display:none">
+    <h2>解釋與評論（三欄可編輯儲存）</h2>
+    <div class="cols3">
+      <div>
+        <h3>我的評論</h3>
+        <textarea id="noteComment" placeholder="寫下你對這張盤的看法…"></textarea>
+      </div>
+      <div>
+        <h3>驗證記錄（多次追加、帶日期、不覆蓋）</h3>
+        <div id="verifyList" class="note"></div>
+        <textarea id="noteVerifyNew" placeholder="新增一筆驗證記錄…"></textarea>
+        <button id="btnAddVerify" type="button" style="margin-top:6px">追加驗證記錄</button>
+      </div>
+      <div>
+        <h3>書籍出處</h3>
+        <textarea id="noteSource" placeholder="書名、章節、頁碼或連結…"></textarea>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnSaveNotes" type="button" class="primary">儲存三欄</button>
+      <span id="notesMsg" class="note"></span>
+    </div>
+  </section>
+
+  <section aria-label="記錄">
+    <h2>記錄（localStorage 本機保存）</h2>
+    <div class="grid g2">
+      <label>搜尋（可搜名稱、備註、西曆農曆、派別與三欄內容）
+        <input id="recordSearch" type="search" placeholder="輸入關鍵字…">
+      </label>
+      <div class="row" style="align-items:end"><span class="note">排盤後自動儲存輸入、派別、結果與解盤；改名與備註在每筆記錄內編輯。</span></div>
+    </div>
+    <div id="recordList" style="margin-top:12px"></div>
+  </section>
+</main>
+<footer>
+  <p>象徵性詮釋聲明：紫微斗數為傳統文化符號系統，本頁排盤依各派坊間常見通行說法整理並註明版本，解盤為規則產生的象徵性詮釋，不是事實或預測。重大決定請依自己的判斷與專業意見。記錄只存在本機瀏覽器 localStorage，不會上傳；清除瀏覽器資料會一併刪除。</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
