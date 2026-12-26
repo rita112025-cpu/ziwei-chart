@@ -109,7 +109,7 @@ footer{max-width:1100px;margin:auto;padding:0 16px 36px;color:var(--muted);font-
     </div>
     <div id="inputMsg" class="msg" role="status"></div>
     <div id="convertPreview" class="note"></div>
-    <p class="note">時間以出生地當地鐘錶時間為準，不做真太陽時校正；出生地時區僅記錄與標示。農曆換算使用瀏覽器／Node 內建 ICU 中曆（Intl.DateTimeFormat 的 chinese calendar），不複製來路不明程式碼；授權與來源見 README。</p>
+    <p class="note">時間以出生地當地鐘錶時間為準，不做真太陽時校正；出生地時區僅記錄與標示。農曆換算使用本頁內建的農曆表（1900–2100 年），來源見 README。</p>
   </section>
 
   <section aria-label="派別與覆寫">
@@ -172,6 +172,7 @@ footer{max-width:1100px;margin:auto;padding:0 16px 36px;color:var(--muted);font-
         <button id="btnClearLayer" type="button">清除疊盤</button>
       </div>
     </div>
+    <div id="layerMsg" class="msg err" role="status"></div>
     <div id="layerInfo" class="detail" style="margin-top:10px;display:none"></div>
     <h3>宮位詳情</h3>
     <div id="palaceDetail" class="detail">點選方盤任一宮，這裡顯示該宮星曜、四化、飛化／自化與三方四正。</div>
@@ -221,6 +222,12 @@ footer{max-width:1100px;margin:auto;padding:0 16px 36px;color:var(--muted);font-
         <input id="recordSearch" type="search" placeholder="輸入關鍵字…">
       </label>
       <div class="row" style="align-items:end"><span class="note">排盤後自動儲存輸入、派別、結果與解盤；改名與備註在每筆記錄內編輯。</span></div>
+    </div>
+    <div id="recordMsg" class="msg err" role="status"></div>
+    <div id="corruptBox" class="row" style="margin-top:8px;display:none">
+      <span id="corruptText" class="note" style="overflow-wrap:anywhere"></span>
+      <button id="btnCopyCorrupt" type="button">複製損壞記錄的原始內容</button>
+      <span id="corruptMsg" class="note" role="status"></span>
     </div>
     <div id="recordList" style="margin-top:12px"></div>
   </section>
