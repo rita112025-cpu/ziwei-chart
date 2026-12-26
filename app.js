@@ -2,9 +2,8 @@
 /*
  * 紫微斗數純前端排盤核心 + UI（無外部依賴）
  *
- * 農曆換算：使用平台內建 ICU 中曆（Intl.DateTimeFormat, calendar:'chinese'），
- * 即 Unicode CLDR / ICU 的曆法資料，隨瀏覽器與 Node 發行，不複製第三方程式碼或數據表。
- * 農曆→西曆以逐日比對 ICU 結果反推，閏月與月天數同樣由 ICU 結果判定。
+ * 農曆換算：查表（農曆 1900–2100 年），與 yijing 儲存庫 ziwei/engine.js 的農曆表同一份。
+ * 不使用瀏覽器內建中曆（ICU），因其在部分年份的朔日與閏月有誤（例如 1987 年閏六月、2027 年正月初一）。
  * 安星規則依《紫微斗數全書》卷二安星訣的坊間常見整理；各派差異與版本見 SCHOOLS。
  */
 const STEMS = ['甲','乙','丙','丁','戊','己','庚','辛','壬','癸'];
@@ -21,6 +20,7 @@ function validateSolar(y,m,d){
   if(m<1||m>12) return '月份請輸入 1–12';
   const md = solarMonthDays(y,m);
   if(d<1||d>md) return `${y}年${m}月只有${md}天`;
+  if(y===1900&&m===1&&d<31) return '農曆表自西曆 1900-01-31（農曆庚子年正月初一）起，請輸入這天以後的日期';
   return '';
 }
 function addSolarDays(y,m,d,n){
@@ -29,42 +29,51 @@ function addSolarDays(y,m,d,n){
 }
 const fmtSolar = s => `${s.year}-${String(s.month).padStart(2,'0')}-${String(s.day).padStart(2,'0')}`;
 
-/* ---------- 農曆換算（ICU） ---------- */
-const lunarFmt = new Intl.DateTimeFormat('en-u-ca-chinese',{timeZone:'UTC',year:'numeric',month:'numeric',day:'numeric'});
-function solarToLunar(y,m,d){
-  const parts = lunarFmt.formatToParts(new Date(Date.UTC(y,m-1,d,12)));
-  const get = t => (parts.find(p=>p.type===t)||{}).value || '';
-  const monthRaw = get('month');
-  const leap = /bis$/.test(monthRaw);
-  return {year:parseInt(get('relatedYear'),10), month:parseInt(monthRaw,10), day:parseInt(get('day'),10), leap};
-}
-const lunarYearCache = new Map();
-/* 掃描某農曆年的每一天：回傳 Map key=`月${leap?'閏':''}` -> {days, firstSolar} 與閏月月份 */
-function scanLunarYear(ly){
-  if(lunarYearCache.has(ly)) return lunarYearCache.get(ly);
-  const months = new Map(); let leapMonth = 0;
-  let cur = {year:ly-1, month:11, day:1};
-  for(let i=0;i<500;i++){
-    const l = solarToLunar(cur.year,cur.month,cur.day);
-    if(l.year===ly){
-      const key = l.month + (l.leap?'閏':'');
-      if(l.leap) leapMonth = l.month;
-      if(!months.has(key)) months.set(key,{month:l.month,leap:l.leap,days:0,firstSolar:{...cur}});
-      months.get(key).days = Math.max(months.get(key).days, l.day);
-      if(l.month===12 && !l.leap && l.day>=29){
-        const nx = addSolarDays(cur.year,cur.month,cur.day,1);
-        if(solarToLunar(nx.year,nx.month,nx.day).year!==ly) break;
-      }
-    }
-    cur = addSolarDays(cur.year,cur.month,cur.day,1);
+/* ---------- 農曆換算（查表） ---------- */
+/* 1900–2100 每年一筆，36 進位：閏月*8192＋各月大小位元（1＝30 天）；第 0 日＝1900-01-31（庚子年正月初一） */
+const LUNAR_TABLE = (
+  '1j2q 1g2 2w5 100a 18r 23f thy 12i 28p h8y 1g2 17ad 279 217 zor j1 12j ew9 2p5 1e36 2vm 2lh 10st 21i ja tkl 1ck '+
+  '2w9 ioi 2vm 14iu 10r 21j zau 28q 1ck lvt 1ft 1cpf 237 10r 13yz 23x 12i uol 2as 289 hw3 239 1cfh 112 23x zvu '+
+  '14i 2p1 oqy 2mi 1gnp 23b 11y 141h 251 1ci s6d 2w5 18q lg7 23f 1cgq 12i 295 107m 28i 279 tor 217 1inf j1 12l '+
+  '146h 2p5 2oi v1h 2lh 1wel 21i ja 131x 1cl 2w9 11n6 2vm 2li l06 21j 1iom nu 1cl 103t 1ft 1ar tgr 10r 21n guy '+
+  '12i 1dn9 2as 289 10ur 239 10t re5 245 1p62 15e 2p1 17pm 2mi 2hh tgu 11y 245 gxe 1ci 14th 1et 18r y3b 2i3 122 '+
+  'l3q 295 224y 28i 279 174b 217 x7 wnv 14d 296 i1e 2oi 1e05 2lh 21h zot xi 14l lnu 2x5 1klu 2vm 2li 13yu 21j ye '+
+  'qmt 1g5 1ft lub 1ar 1cff 10r 21n ztm 12i 291 tvu 28a 1jth 239 10t 1419 245 14a rl1 2p1 2mi olx 2hi 1d8u 11y '+
+  '245 zw2 1ci 2w5 s3u 1aj 1h1z x7 123 142e 296 1g2 tut 285 22z gpn x7 '
+).trim().split(' ').map(v=>parseInt(v,36));
+const LUNAR_FIRST_YEAR = 1900, DAY_MS = 86400000, LUNAR_EPOCH = Date.UTC(1900,0,31);
+const LUNAR_YEARS = [];
+let lunarDayCount = 0;
+LUNAR_TABLE.forEach((v,i)=>{
+  const leapMonth = v>>13, months = [];
+  for(let k=0;k<(leapMonth?13:12);k++){
+    const leap = leapMonth>0 && k===leapMonth;
+    const days = 29+((v>>k)&1);
+    months.push({month:leapMonth&&k>=leapMonth?k:k+1, leap, days, start:lunarDayCount});
+    lunarDayCount += days;
   }
-  const out = {months, leapMonth};
-  lunarYearCache.set(ly,out);
-  return out;
+  LUNAR_YEARS.push({year:LUNAR_FIRST_YEAR+i, leapMonth, months});
+});
+/* 超出農曆表範圍時回傳 null */
+function solarToLunar(y,m,d){
+  const n = Math.round((Date.UTC(y,m-1,d)-LUNAR_EPOCH)/DAY_MS);
+  if(!(n>=0 && n<lunarDayCount)) return null;
+  let i = Math.min(LUNAR_YEARS.length-1, Math.floor(n/354));
+  while(LUNAR_YEARS[i].months[0].start>n) i--;
+  const months = LUNAR_YEARS[i].months;
+  let k = months.length-1;
+  while(months[k].start>n) k--;
+  return {year:LUNAR_YEARS[i].year, month:months[k].month, day:n-months[k].start+1, leap:months[k].leap};
+}
+/* 指定日期（預設今天）所屬的農曆年；超出表列範圍時退回西曆年 */
+function lunarYearOf(date=new Date()){
+  const l = solarToLunar(date.getFullYear(),date.getMonth()+1,date.getDate());
+  return l ? l.year : date.getFullYear();
 }
 function lunarMonthInfo(ly,lm,leap){
-  const {months, leapMonth} = scanLunarYear(ly);
-  return {info: months.get(lm+(leap?'閏':'')) || null, leapMonth};
+  const Y = LUNAR_YEARS[ly-LUNAR_FIRST_YEAR];
+  if(!Y) return {info:null, leapMonth:0};
+  return {info:Y.months.find(q=>q.month===lm && q.leap===!!leap) || null, leapMonth:Y.leapMonth};
 }
 function validateLunar(y,m,d,leap){
   if(![y,m,d].every(Number.isInteger)) return '請完整輸入農曆年、月、日（數字）';
@@ -80,7 +89,7 @@ function lunarToSolar(y,m,d,leap){
   const err = validateLunar(y,m,d,leap);
   if(err) return {error:err};
   const {info} = lunarMonthInfo(y,m,!!leap);
-  return {solar:addSolarDays(info.firstSolar.year,info.firstSolar.month,info.firstSolar.day,d-1)};
+  return {solar:addSolarDays(1900,1,31,info.start+d-1)};
 }
 const lunarGanzhi = ly => STEMS[mod(ly-4,10)] + BRANCHES[mod(ly-4,12)];
 const fmtLunar = l => `農曆${lunarGanzhi(l.year)}年${l.leap?'閏':''}${l.month}月${l.day}日`;
@@ -174,6 +183,7 @@ function buildChart(input){
   let effSolar = {...solar};
   if(!input.unknownHour && hour===23 && ov.lateZi==='next') effSolar = addSolarDays(solar.year,solar.month,solar.day,1);
   const lunar = solarToLunar(effSolar.year,effSolar.month,effSolar.day);
+  if(!lunar) return {error:'日期超出農曆表範圍（農曆 1900–2100 年）'};
   // 3) 閏月歸屬 → 有效月份（排盤用）
   let effMonth = lunar.month, effYear = lunar.year;
   if(lunar.leap && ov.leapRule==='split' && lunar.day>15){
@@ -329,6 +339,7 @@ function layerInfo(chart, layer){
   }
   if(layer.type==='xiaoxian'){
     const age = layer.year - chart.lunar.year + 1; // 虛歲
+    if(age<1) return null; // 出生前沒有小限
     const gdir = chart.gender==='male' ? 1 : -1;
     const b = mod(chart.xiaoStart + gdir*(age-1),12);
     return mk(`小限 ${layer.year} 年（虛歲 ${age}）`, b, chart.palaces[b].stem,
@@ -368,7 +379,7 @@ function huaInPalaces(chart, names){
   return chart.sihua.filter(s=>names.includes(s.palaceName))
     .map(s=>`${s.star}${s.type}落在${s.palaceName}`).join('；');
 }
-function generateInterpretation(chart, seed){
+function generateInterpretation(chart, seed, today){
   const v = (seed||0)%2;
   const ming = describePalace(chart,'命宮');
   const shenP = chart.palaces[chart.shenBranch];
@@ -381,9 +392,14 @@ function generateInterpretation(chart, seed){
     const sha=p.auxStars.filter(s=>['擎羊','陀羅','火星','鈴星','地空','地劫'].includes(s.name)).map(s=>s.name);
     return {good,sha}; };
   const mingAux = auxIn('命宮'), caiAux = auxIn('財帛宮'), guanAux = auxIn('官祿宮');
-  const nowYear = new Date().getFullYear();
+  const nowYear = Math.max(lunarYearOf(today), chart.lunar.year); // 農曆年，歲首為正月初一
   const age = nowYear - chart.lunar.year + 1;
-  const curDa = chart.daXian.find(d=>age>=d.ageStart && age<=d.ageEnd) || chart.daXian[0];
+  const curDa = chart.daXian.find(d=>age>=d.ageStart && age<=d.ageEnd);
+  const daText = curDa
+    ? `目前大限在${curDa.palaceName}（${curDa.ageStart}–${curDa.ageEnd}歲，虛歲），這十年主題偏向${curDa.palaceName.replace('宮','')}；`
+    : age<chart.daXian[0].ageStart
+      ? `尚未起運，第一個大限自虛歲${chart.daXian[0].ageStart}歲開始，在${chart.daXian[0].palaceName}；`
+      : '已超過本頁列出的十二個大限；';
   const ln = layerInfo(chart,{type:'liunian',year:nowYear});
   // 五行統計：命宮三方四正主星五行
   const sf = sanFangSiZheng(chart.mingBranch);
@@ -410,7 +426,7 @@ function generateInterpretation(chart, seed){
       (huaInPalaces(chart,['夫妻宮','交友宮'])?`生年四化方面，${huaInPalaces(chart,['夫妻宮','交友宮'])}，相關主題較容易被放在心上，適合把期待說具體。`:'')+
       `${fude.text}，福德宮反映放鬆與內在滿足的方式；${qianyi.text}，遷移宮則是到外地或新環境時的適應風格。`},
     {title:'四、週期節奏與宜忌', body:
-      `以${nowYear}年（虛歲約${age}）為例，目前大限在${curDa.palaceName}（${curDa.ageStart}–${curDa.ageEnd}歲，虛歲），這十年主題偏向${curDa.palaceName.replace('宮','')}；`+
+      `以${nowYear}年（虛歲約${age}）為例，${daText}`+
       `${ln.label}的命宮落在${ln.palaceName}，流年四化為${ln.sihua.map(s=>`${s.star}${s.type}入${s.palaceName}`).join('、')}。`+
       `生年化祿的${lu.star}在${lu.palaceName}，是較容易得到回應與資源的地方，宜主動經營；生年化忌的${ji.star}在${ji.palaceName}，是較容易反覆在意的主題，適合提早規劃、把話說清楚，不必放大解讀。`+
       (v?'節奏上宜把重要決定放在資訊齊全時，留意休息與溝通成本。':'節奏上適合先小步試行、確認回饋後再加碼，留意不要把行程排太滿。')},
@@ -450,7 +466,7 @@ function chartTextForAI(chart, interp){
 
 if(typeof module!=='undefined' && module.exports){
   module.exports = {validateSolar,validateLunar,solarToLunar,lunarToSolar,lunarMonthInfo,
-    buildChart,layerInfo,sihuaForStem,generateInterpretation,chartTextForAI,SCHOOLS,fmtLunar,fmtSolar};
+    buildChart,layerInfo,sihuaForStem,generateInterpretation,chartTextForAI,SCHOOLS,fmtLunar,fmtSolar,lunarYearOf};
 }
 
 /* ---------- UI（瀏覽器） ---------- */
@@ -461,8 +477,39 @@ let mode = 'solar', school = 'tongxing';
 let currentChart = null, currentInterp = null, currentRecordId = null, regenSeed = 0;
 let selectedBranch = null, activeLayers = []; // [{kind, info}]
 const LS_RECORDS='ziwei-records-v1', LS_DRAFT='ziwei-draft-v1';
-const loadRecords = ()=>{ try{ return JSON.parse(localStorage.getItem(LS_RECORDS))||[]; }catch(e){ return []; } };
-const saveRecords = r => localStorage.setItem(LS_RECORDS, JSON.stringify(r));
+const LS_CORRUPT='ziwei-records-corrupt-';
+let recordsReadable = true; // 讀不到或無法備份原始內容時，禁止寫入以免覆蓋
+const isRecord = r => !!r && typeof r==='object' && typeof r.id==='string' && !!r.input && Object.hasOwn(SCHOOLS,r.input.school);
+function corruptKeys(){
+  try{ return Object.keys(localStorage).filter(k=>k.startsWith(LS_CORRUPT)).sort(); }catch(e){ return []; }
+}
+/* 記錄損壞時，先把原始內容原樣另存一份；確認寫入成功才回傳 true */
+function backupCorrupt(raw){
+  try{
+    if(corruptKeys().some(k=>localStorage.getItem(k)===raw)) return true;
+    let key=LS_CORRUPT+Date.now();
+    while(localStorage.getItem(key)!==null) key+='_';
+    localStorage.setItem(key,raw);
+    return localStorage.getItem(key)===raw;
+  }catch(e){ return false; }
+}
+function loadRecords(){
+  let raw=null;
+  try{ raw=localStorage.getItem(LS_RECORDS); }catch(e){ recordsReadable=false; return []; }
+  recordsReadable=true;
+  if(raw===null) return [];
+  let data=null;
+  try{ data=JSON.parse(raw); }catch(e){}
+  const good=Array.isArray(data)?data.filter(isRecord):[];
+  if(!Array.isArray(data)||good.length!==data.length) recordsReadable=backupCorrupt(raw);
+  return good;
+}
+/* 成功回傳 true；失敗時不動原有記錄 */
+function saveRecords(r){
+  if(!recordsReadable) return false;
+  try{ localStorage.setItem(LS_RECORDS, JSON.stringify(r)); return true; }catch(e){ return false; }
+}
+const SAVE_FAIL='儲存失敗：瀏覽器空間不足、不允許本機儲存，或原有記錄損壞且無法備份。原有記錄未變動。';
 
 /* 時區選單 */
 (function initTz(){
@@ -474,7 +521,7 @@ const saveRecords = r => localStorage.setItem(LS_RECORDS, JSON.stringify(r));
 function renderSchools(){
   $('schoolBtns').innerHTML = Object.entries(SCHOOLS).map(([k,s])=>
     `<button type="button" data-school="${k}" class="${k===school?'active':''}">${s.name}</button>`).join('');
-  $('schoolBtns').querySelectorAll('button').forEach(b=>b.onclick=()=>{ school=b.dataset.school; renderSchools(); if(currentChart) doChart(false); saveDraft(); });
+  $('schoolBtns').querySelectorAll('button').forEach(b=>b.onclick=()=>{ if(currentChart&&!leaveNotes()) return; school=b.dataset.school; renderSchools(); if(currentChart) doChart(false); saveDraft(); });
   $('schoolDiff').innerHTML = `<table><tr><th>派別</th><th>版本</th><th>與通行版差異</th></tr>`+
     Object.entries(SCHOOLS).map(([k,s])=>`<tr${k===school?' style="background:#2a2142"':''}><td><b>${s.name}</b></td><td>${esc(s.version)}</td><td>${esc(s.diff)}</td></tr>`).join('')+`</table>
     <p class="note">各派採坊間常見通行說法並註明版本，不宣稱獨門法；四化表與雜曜安法可用下方覆寫調整。命主本頁依生年地支（中州安法版本），另有依命宮地支一說。</p>`;
@@ -618,8 +665,16 @@ function renderLayerInfo(){
 }
 function setLayer(kind, layer){
   activeLayers=activeLayers.filter(L=>L.kind!==kind);
-  if(layer) activeLayers.push({kind, info:layerInfo(currentChart,layer)});
+  const info=layer&&layerInfo(currentChart,layer);
+  if(info) activeLayers.push({kind, layer, info});
   renderChart();
+}
+/* 疊盤年份；早於出生年或不完整時顯示提示並回傳 null */
+function readLayerYear(){
+  const y=Number($('layerYear').value), min=currentChart.lunar.year;
+  const ok=Number.isInteger(y)&&y>=min&&y<=9999;
+  $('layerMsg').textContent=ok?'':`疊盤年份請輸入 ${min}（出生的農曆年）以後的四位數年份`;
+  return ok?y:null;
 }
 function initLayerControls(){
   const c=currentChart;
@@ -627,15 +682,27 @@ function initLayerControls(){
     `<option value="${d.index}">${d.ageStart}–${d.ageEnd}歲 ${d.palaceName}（${BRANCHES[d.branch]}）</option>`).join('');
   $('layerMonth').innerHTML='<option value="">不疊流月</option>'+Array.from({length:12},(_,i)=>
     `<option value="${i+1}">農曆${i+1}月</option>`).join('');
-  if(!$('layerYear').value) $('layerYear').value=new Date().getFullYear();
+  const y=Number($('layerYear').value);
+  if(!Number.isInteger(y)||y<c.lunar.year) $('layerYear').value=Math.max(lunarYearOf(),c.lunar.year);
+  $('layerMsg').textContent='';
 }
 $('layerDa').onchange=e=>{ if(!currentChart)return;
   setLayer('大限', e.target.value===''?null:{type:'daxian',index:parseInt(e.target.value,10)}); };
 $('layerMonth').onchange=e=>{ if(!currentChart)return;
-  const y=parseInt($('layerYear').value,10);
-  setLayer('流月', e.target.value===''||!y?null:{type:'liuyue',year:y,month:parseInt(e.target.value,10)}); };
-$('btnXiao').onclick=()=>{ const y=parseInt($('layerYear').value,10); if(currentChart&&y) setLayer('小限',{type:'xiaoxian',year:y}); };
-$('btnLiuNian').onclick=()=>{ const y=parseInt($('layerYear').value,10); if(currentChart&&y) setLayer('流年',{type:'liunian',year:y}); };
+  if(e.target.value===''){ setLayer('流月',null); return; }
+  const y=readLayerYear();
+  if(y===null){ const cur=activeLayers.find(L=>L.kind==='流月'); e.target.value=cur?cur.layer.month:''; return; }
+  setLayer('流月',{type:'liuyue',year:y,month:parseInt(e.target.value,10)}); };
+/* 改年份時，已疊上的小限／流年／流月一起重算 */
+$('layerYear').onchange=()=>{ if(!currentChart)return;
+  const y=readLayerYear(); if(y===null) return;
+  activeLayers=activeLayers.map(L=>{
+    if(L.layer.year===undefined) return L;
+    const layer={...L.layer,year:y}; return {kind:L.kind, layer, info:layerInfo(currentChart,layer)};
+  });
+  renderChart(); };
+$('btnXiao').onclick=()=>{ if(!currentChart)return; const y=readLayerYear(); if(y!==null) setLayer('小限',{type:'xiaoxian',year:y}); };
+$('btnLiuNian').onclick=()=>{ if(!currentChart)return; const y=readLayerYear(); if(y!==null) setLayer('流年',{type:'liunian',year:y}); };
 $('btnClearLayer').onclick=()=>{ activeLayers=[]; $('layerDa').value=''; $('layerMonth').value=''; renderChart(); };
 
 function renderInterp(){
@@ -643,16 +710,17 @@ function renderInterp(){
   $('interpMeta').textContent=`派別：${SCHOOLS[currentChart.school].name}（${SCHOOLS[currentChart.school].version}）・規則產生，無 AI 即時生成・象徵性詮釋`;
   $('interpBody').innerHTML=currentInterp.sections.map(s=>`<h3>${esc(s.title)}</h3><p>${esc(s.body)}</p>`).join('');
 }
-async function copyText(t,msg){
-  try{ await navigator.clipboard.writeText(t); $('copyMsg').textContent=msg; }
+async function copyText(t,msg,target='copyMsg'){
+  try{ await navigator.clipboard.writeText(t); $(target).textContent=msg; }
   catch(e){
     const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta);
-    ta.select(); document.execCommand('copy'); ta.remove(); $('copyMsg').textContent=msg;
+    ta.select(); document.execCommand('copy'); ta.remove(); $(target).textContent=msg;
   }
 }
 $('btnCopyInterp').onclick=()=>currentInterp&&copyText(currentInterp.text,'已複製解盤全文');
 $('btnCopyForAI').onclick=()=>currentChart&&copyText(chartTextForAI(currentChart,currentInterp),'已複製盤面文字，可貼給 AI 解析');
-$('btnRegen').onclick=()=>{ regenSeed++; renderInterp(); persistCurrentRecord(); };
+$('btnRegen').onclick=()=>{ regenSeed++; renderInterp();
+  if(currentRecord()&&!persistCurrentRecord()) $('copyMsg').textContent=SAVE_FAIL; };
 
 /* 記錄：自動儲存、搜尋、三欄 */
 function recordKey(inp){ return JSON.stringify([inp.calendar,inp.year,inp.month,inp.day,!!inp.leap,inp.hour,inp.minute,!!inp.unknownHour,inp.gender,inp.timezone,inp.school,inp.overrides]); }
@@ -672,8 +740,8 @@ function persistCurrentRecord(){
   }
   rec.key=key; rec.input=inp; rec.summary=summary; rec.interp=currentInterp?currentInterp.text:'';
   rec.updatedAt=new Date().toISOString();
-  currentRecordId=rec.id;
-  saveRecords(records); renderRecords();
+  if(!saveRecords(records)) return null;
+  currentRecordId=rec.id; renderRecords();
   return rec;
 }
 function currentRecord(){ return loadRecords().find(r=>r.id===currentRecordId)||null; }
@@ -681,8 +749,21 @@ function loadNotesToUI(){
   const rec=currentRecord();
   $('noteComment').value=rec?rec.comment||'':'';
   $('noteSource').value=rec?rec.source||'':'';
-  $('noteVerifyNew').value='';
+  $('noteVerifyNew').value=rec?rec.verifyDraft||'':'';
+  $('notesMsg').textContent='';
   renderVerify(rec);
+}
+/* 離開目前這張盤前，把三欄未儲存的文字存回原記錄（驗證記錄存為草稿，不自動追加）。
+   存不進去時先詢問；回傳 false 表示使用者選擇留下。 */
+function leaveNotes(){
+  const comment=$('noteComment').value, source=$('noteSource').value, draft=$('noteVerifyNew').value;
+  const records=loadRecords(), rec=records.find(r=>r.id===currentRecordId);
+  if(rec){
+    if(comment===(rec.comment||'')&&source===(rec.source||'')&&draft===(rec.verifyDraft||'')) return true;
+    rec.comment=comment; rec.source=source; rec.verifyDraft=draft; rec.updatedAt=new Date().toISOString();
+    if(saveRecords(records)){ renderRecords(); return true; }
+  }else if(!comment.trim()&&!source.trim()&&!draft.trim()) return true;
+  return confirm('解釋與評論有未儲存的文字，而且目前無法存入記錄。繼續會清空這些文字，確定要繼續嗎？');
 }
 function renderVerify(rec){
   $('verifyList').innerHTML=rec&&rec.verify&&rec.verify.length
@@ -691,18 +772,21 @@ function renderVerify(rec){
 }
 $('btnSaveNotes').onclick=()=>{
   const records=loadRecords(), rec=records.find(r=>r.id===currentRecordId);
-  if(!rec){ $('notesMsg').textContent='請先排盤'; return; }
+  if(!rec){ $('notesMsg').textContent=currentChart?'這張盤目前沒有對應的記錄，請再按一次「排盤並自動儲存記錄」；文字仍保留在欄位中，請先複製':'請先排盤'; return; }
   rec.comment=$('noteComment').value; rec.source=$('noteSource').value;
-  rec.updatedAt=new Date().toISOString(); saveRecords(records); renderRecords();
+  rec.updatedAt=new Date().toISOString();
+  if(!saveRecords(records)){ $('notesMsg').textContent=SAVE_FAIL; return; }
+  renderRecords();
   $('notesMsg').textContent='已儲存三欄（驗證記錄用「追加」新增）';
 };
 $('btnAddVerify').onclick=()=>{
   const text=$('noteVerifyNew').value.trim(); if(!text) return;
   const records=loadRecords(), rec=records.find(r=>r.id===currentRecordId);
-  if(!rec){ $('notesMsg').textContent='請先排盤'; return; }
+  if(!rec){ $('notesMsg').textContent=currentChart?'這張盤目前沒有對應的記錄，請再按一次「排盤並自動儲存記錄」；文字仍保留在欄位中，請先複製':'請先排盤'; return; }
   rec.verify=rec.verify||[];
   rec.verify.push({date:new Date().toLocaleDateString('zh-TW'), text});
-  rec.updatedAt=new Date().toISOString(); saveRecords(records);
+  rec.verifyDraft=''; rec.updatedAt=new Date().toISOString();
+  if(!saveRecords(records)){ $('notesMsg').textContent=SAVE_FAIL; return; }
   $('noteVerifyNew').value=''; renderVerify(rec); renderRecords();
   $('notesMsg').textContent='已追加驗證記錄（不覆蓋舊記錄）';
 };
@@ -715,6 +799,10 @@ function renderRecords(){
       (r.verify||[]).map(v=>v.text).join(' '),r.interp].join(' ').toLowerCase();
     return hay.includes(q);
   });
+  $('recordMsg').textContent=recordsReadable?'':'無法讀取本機記錄，或原有記錄損壞且無法備份；為避免覆蓋，暫停儲存。';
+  const backups=corruptKeys();
+  $('corruptBox').style.display=backups.length?'':'none';
+  $('corruptText').textContent=backups.length?`曾發現損壞的記錄，原始內容已另存 ${backups.length} 份備份（${backups.join('、')}），不會被新記錄覆蓋。`:'';
   $('recordList').innerHTML=records.length?records.map(r=>`
     <div class="record" data-id="${r.id}">
       <div class="title">${esc(r.title)}</div>
@@ -737,19 +825,23 @@ function renderRecords(){
       const records=loadRecords(), rec=records.find(r=>r.id===id); if(!rec) return;
       rec.title=el.querySelector('.rec-title').value.trim()||rec.title;
       rec.note=el.querySelector('.rec-note').value;
-      rec.updatedAt=new Date().toISOString(); saveRecords(records); renderRecords();
+      rec.updatedAt=new Date().toISOString();
+      if(!saveRecords(records)){ $('recordMsg').textContent=SAVE_FAIL; return; }
+      renderRecords();
     };
     el.querySelector('.rec-del').onclick=()=>{
       if(!confirm('確定刪除這筆記錄？刪除後無法復原。')) return;
-      saveRecords(loadRecords().filter(r=>r.id!==id));
-      if(currentRecordId===id) currentRecordId=null;
+      if(!saveRecords(loadRecords().filter(r=>r.id!==id))){ $('recordMsg').textContent=SAVE_FAIL; return; }
+      if(currentRecordId===id){ currentRecordId=null; loadNotesToUI(); }
       renderRecords();
     };
   });
 }
+$('btnCopyCorrupt').onclick=()=>copyText(corruptKeys().map(k=>`【${k}】\n${localStorage.getItem(k)}`).join('\n\n'),'已複製損壞記錄的原始內容','corruptMsg');
 $('recordSearch').addEventListener('input',renderRecords);
 function loadRecord(id){
   const rec=loadRecords().find(r=>r.id===id); if(!rec) return;
+  if(!leaveNotes()) return;
   const inp=rec.input; school=inp.school||'tongxing';
   const set=(i,v)=>{ if(v!==undefined&&v!==null&&!Number.isNaN(v)) $(i).value=v; };
   set('inYear',inp.year); set('inMonth',inp.month); set('inDay',inp.day);
@@ -774,10 +866,10 @@ function doChart(keepRecord){
   currentChart=chart; selectedBranch=chart.mingBranch; activeLayers=[]; regenSeed=0;
   if(!keepRecord) currentRecordId=null;
   initLayerControls(); renderChart(); renderPalaceDetail(); renderInterp();
-  persistCurrentRecord(); loadNotesToUI();
-  $('chartMsg').textContent=`已排盤（${SCHOOLS[school].name}）並自動儲存記錄`;
+  const saved=persistCurrentRecord(); loadNotesToUI();
+  $('chartMsg').textContent=`已排盤（${SCHOOLS[school].name}）`+(saved?'並自動儲存記錄':`，但${SAVE_FAIL}`);
   saveDraft();
 }
-$('btnChart').onclick=()=>doChart(false);
+$('btnChart').onclick=()=>{ if(leaveNotes()) doChart(false); };
 restoreDraft(); renderSchools(); validateInputs(); renderRecords();
 }
