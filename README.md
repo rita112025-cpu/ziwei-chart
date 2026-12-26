@@ -9,6 +9,7 @@
 - `index.html` — 頁面結構與樣式
 - `app.js` — 排盤核心（農曆換算、安星、四派、四化、疊盤、規則解盤）與 UI
 - `tests/run-tests.js` — 核心測試，`node tests/run-tests.js`，不需安裝套件
+- `favicon.svg` — 網站圖示
 - `README.md` — 本說明
 
 ## 功能
