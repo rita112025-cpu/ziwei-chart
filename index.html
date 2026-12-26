@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>紫微斗數命盤｜四派排盤與解盤</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="description" content="純前端紫微斗數排盤：西曆農曆換算、四派切換、十二宮方盤、大限小限流年流月疊盤、規則產生解盤與本機記錄。">
 <style>
 :root{--bg:#14101d;--panel:#1f1930;--panel2:#2a2142;--ink:#f2ecdf;--muted:#b8aed0;--gold:#e3b959;--red:#e06c5a;--teal:#5fc4b5;--line:#463a66;--bad:#ff9a8a;--ok:#8fe0c8}
@@ -194,17 +195,17 @@ footer{max-width:1100px;margin:auto;padding:0 16px 36px;color:var(--muted);font-
     <div class="cols3">
       <div>
         <h3>我的評論</h3>
-        <textarea id="noteComment" placeholder="寫下你對這張盤的看法…"></textarea>
+        <textarea id="noteComment" aria-label="我的評論" placeholder="寫下你對這張盤的看法…"></textarea>
       </div>
       <div>
         <h3>驗證記錄（多次追加、帶日期、不覆蓋）</h3>
         <div id="verifyList" class="note"></div>
-        <textarea id="noteVerifyNew" placeholder="新增一筆驗證記錄…"></textarea>
+        <textarea id="noteVerifyNew" aria-label="新增驗證記錄" placeholder="新增一筆驗證記錄…"></textarea>
         <button id="btnAddVerify" type="button" style="margin-top:6px">追加驗證記錄</button>
       </div>
       <div>
         <h3>書籍出處</h3>
-        <textarea id="noteSource" placeholder="書名、章節、頁碼或連結…"></textarea>
+        <textarea id="noteSource" aria-label="書籍出處" placeholder="書名、章節、頁碼或連結…"></textarea>
       </div>
     </div>
     <div class="row" style="margin-top:10px">
